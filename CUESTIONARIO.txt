@@ -28,6 +28,14 @@ Explica:
 
 RESPUESTA:
 
+PHP es un lenguaje de programacion del lado del servidor, se ejecuta en el servidor y puede interactuar con la BDD y generar respuestas dinamicas como HTML.
+Laravel en cambio es un framework web, que contiene un ecosistem de herramientas y librerias que ayudan a acelerar el desarrollo de aplicaciones web.
+Algunas funcionalidades de Laravel son una ORM propia para interactuar con la BDD mediante modelos, posee un sistema de enrutamiento, posee capacidad
+para manejar jobs, y te brinda la posibilidad de controlar las versiones de la bdd mediante migraciones y seeders.
+Un caso donde usaria solo PHP sin algun framework seria cuando quiero ejecutar algun script simple como un cron job en el servidor.
+Para Laravel un caso en donde usaria este framework seria cuando quiera desarrollar algun sistema complejo que requiera autenticacion, procesamientos asincronos, 
+control de roles y rutas, y pruebas automatizadas.
+Para poder usar Laravel adecuadamente se requeriria si o si que se tenga los conceptos basicos de PHP.
 
 
 ===============================================================================
@@ -50,6 +58,18 @@ Para cada caso explica:
 
 RESPUESTA:
 
+1. La estructura podria ser una cola que sigue el principio FIFO y funciona como tal, la alternativa aca podria ser el uso de 
+un arreglo dinamico pero seria peor porque al retirar un elemento ocasionaria que se tenga que desplazar todos los demas elementos.
+
+2. Para esta caso se podria usar una pila o stack con la funcion LIFO, asi cada accion se apila en la cima y al deshacer se 
+extrae el mas reciente. Una alternativa podria ser una lista doblemente enlazada en especial si se quiere otras funciones como rehacer.
+
+3. En este caso podriamos usar una tabla hash donde cada ID se transformaria mediante una funcion hash en el indice exacto de memoria donde 
+esta guardado el usuario. Una alternativa seria un arbol binario de busqueda pero dependiendo del tipo de busqueda podria llegar a ser peor 
+o mejor.
+
+4. Aqui se podria usar un grafo con lista de adyacencia, donde los usuarios actuarian como nodos y las relaciones serian las aristas. Una 
+alternativa seria la implementacion de una matriz de adyacencia el cual seria peor debido al manejo de memoria.
 
 
 
@@ -100,7 +120,37 @@ Explica:
 
 RESPUESTA:
 
+<?php
 
+function countWords(string $text): array
+{
+    $normalized = mb_strtolower($text, 'UTF-8');
+    $cleaned = preg_replace('/[^\p{L}\p{N}\s]+/u', ' ', $normalized);
+    $words = preg_split('/\s+/u', trim($cleaned), -1, PREG_SPLIT_NO_EMPTY);
+
+    if (empty($words)) {
+        return [];
+    }
+
+    $counts = array_count_values($words);
+
+    uksort($counts, function (string $wordA, string $wordB) use ($counts): int {
+        $freqComparison = $counts[$wordB] <=> $counts[$wordA];
+        if ($freqComparison !== 0) {
+            return $freqComparison;
+        }
+
+        return strcmp($wordA, $wordB);
+    });
+
+    return $counts;
+}
+
+Sobre las funciones se uso mb_strtolower que convierte el texto en minuscula, preg_replace que filtra los caracteres no alfanumericos,
+trim que elimina los espacios externos y fragmenta la cadena usando expresiones regulares, y uksort que ordena el arreglo asociativo.
+Para solucionar el problema de puntuacion y espacios se usaron las funciones de preg_replace y preg_split.
+Si el texto esta vacio se devuelve un array vacio.
+para que unicode y acentos funcionen bien se podria usar la función de mbstring.
 
 
 ===============================================================================
@@ -158,7 +208,24 @@ Explica:
 
 RESPUESTA:
 
+SELECT
+    u.id AS user_id,
+    u.name,
+    COUNT(o.id) AS approved_order_count,
+    COALESCE(SUM(o.total), 0) AS total_spent
+FROM users u
+LEFT JOIN orders o
+    ON u.id = o.user_id
+    AND o.status = 'APPROVED'
+    AND o.created_at >= CURRENT_TIMESTAMP - INTERVAL '30 days'
+GROUP BY u.id, u.name
+ORDER BY total_spent DESC, u.id ASC;
 
+
+Se utilizo ese join porque se pedia que se recupere todos los usuarios
+Los filtros de estado y fecha deben colocarse en esa clausura porque las condiciones dentro de ON se evaluan antes de realizar la unión externa.
+COALESCE devuelve el primer argumento que no sea NULL
+Si los filtros se colocarian directamente en WHERE podria caber la posibilidad de que se excluya a los usuarios sin compra.
 
 
 ===============================================================================
@@ -188,8 +255,16 @@ Incluye:
 
 RESPUESTA:
 
+CREATE INDEX CONCURRENTLY idx_orders_user_created_approved
+ON orders (user_id, created_at DESC)
+INCLUDE (total, id)
+WHERE status = 'APPROVED';
 
-
+El orden de las columnas seria:  user_id, created_at y INCLUDE (total, id)
+Se elegiria un indice parcial porque la consulta siempre busca ese estado fijo APPROVED
+Para comprobar que posgresSQL utiliza los indices se podria usar el explain (analyze, buffers).
+Las desventajas de agregar demasiados indices serian escrituras mas lentas, mayor consumo de recursos y mas trabajod de mantenimiento.
+PostgreSQL podria ignorar los indices si hay baja selectividad o tablas muy pequeñas
 
 ===============================================================================
 PREGUNTA 6 — PROCESO DE CI/CD
@@ -221,7 +296,23 @@ Puedes incluir un diagrama o un ejemplo de GitHub Actions.
 
 RESPUESTA:
 
-
+La integración continua CI se refiere a integrar cambios de codigo frecuentemente en un repositorio compartido, en cambio la entrega
+continua o CD asegura que el codigo sea valido y quede empaquetado listo para desplegarse en un ambiente. El despliegue continuo automatiza
+esta ultima parte luego de que se supere una serie de etapas o pipelines el codigo pasa automaticamente a un ambiente de produccion.
+Lo que hace un git push es enviar los cambios commiteados localmente hacia el repositorio correspondiente y solicita  un pull request a la rama.
+En el repositorio en caso de tenerlo configurado se ejecuta un runner que instala las dependencias requeridas, luego se hace una validacion 
+de calidad de codigo.
+Posteriormente se ejecuta un servicio y se ejecutan las migraciones de prueba si las hay, y se ejecutan los test para validar la logica y los flujos
+del sistema, en caso de que falle el PR o pull request se marca en rojo y se bloquea el merge.
+En caso de que las pruebas pasasen se fusionan los cambios a la rama, se compila y se construye una imagen en docker.
+La imagen generara se despliega automaticamente en un entorno de staging para realizar pruebas y validar las funcionalidades.
+Si todas las pruebas pasan en el entorno de staging se hace una aprobacion manual de modo que alguien ya sea el dev a cargo o QA vea el reporte de staging
+y libere el sistema a produccion.
+Sobre las migraciones de base de datos estas se ejecutan antes de empezar a probar los cambios, y sobre el manejo de variables de entorno y secretos 
+estas se pueden guardar en la funcion de Github secrets.
+En el monitoreo posterior se supervisa que la aplicacion web este funcionando bien mediante health checks, captura de excepciones y logs.
+En cuanto a la estretegia de rollback, en caso de que algo falle se revierte el trafico a una imagen Docker anterior de forma inmediata y 
+dependiendo del caso se restaura un snapshot previo de la base de datos.
 
 
 ===============================================================================
@@ -249,7 +340,76 @@ Incluye ejemplos de:
 
 RESPUESTA:
 
+El ciclo de una solicitud seria algo similar a lo siguiente:
+Se construye la peticion HTTP, el cliente resuelve el dominio y establece una conexion con el servidor. El servidor web recibe la peticion y la 
+pasa al runtime de la aplicacion, la aplicacion ejecuta el enrutador y la cadena de middlewares, se valida los datos de entrada y sea consulta 
+a la base de datos. La aplicacion arma la respuesta y se envia de vuelta al cliente.
 
+Las diferencias entre los metodos HTTP serian:
+GET Se usa para recuperar datos
+POST crea un nuevo recurso o ejecuta alguna accion de procesamiento 
+PUT Reemplaza un recurso o registro 
+PATCH modifica datos de un recurso o registro existente
+DELETE Elimina un recurso o registro del servidor 
+
+Una operacion idempotente es cuando ejecutarla multiples veces produce el mismo resultado.
+
+La diferencia entre auteanticacion y autorizacion es que la autenticacion verificar la identidad de quien realiza la peticion, mientras que
+la autorizacion verifica que la identidad ya autenticada tenga los permisos suficientes para ejecutar la accion deseada.
+
+La diferencia entre los codigos 401 y 403 es que 401 muestra que el cliente no esta autenticado, y el error 403 nos dice que el usuario no 
+tiene los permisos necesarios para ejecutar la accion.
+
+sobre los codigos y cuando usarlas:
+200 se usaria cuando la peticion fue exitosa y devuelve datos  
+201 cuando se creo el registro correctamente 
+204 similar a 200 pero aca creo que no devuelve datos 
+400 se usa cuando la peticion esta mal formada
+404 se usa cuando el recurso solicitado no existe 
+409 se usa cuando la peticion entra en conflicto
+422 se usa cuando los datos incumplen con alguna regla 
+500 cuando se produce algun fallo en el servidor 
+
+La informacion que no debe exponerse en una respuesta de error seria variables de entorno, consultas SQL crudas, rutas internas.
+
+Ejemplos:
+Solicitud exitosa: 
+POST 201 created
+{
+  "data": {
+    "id": 42,
+    "title": "Arquitectura Limpia",
+    "isbn": "978-0134494166",
+    "available": true,
+    "created_at": "2026-11-25T18:30:00Z"
+  }
+}
+
+Error de validacion:
+POST 422 Unprocessable Entity
+{
+  "status": 422,
+  "error_code": "VALIDATION_ERROR",
+  "message": "Los datos proporcionados no son válidos.",
+  "errors": {
+    "isbn": [
+      "El formato del ISBN no es válido."
+    ],
+    "title": [
+      "El campo título es obligatorio."
+    ]
+  },
+  "request_id": "req_9f8a7b6c5d"
+}
+
+Acceso sin autenticacion:
+GET 401 Unauthorized
+{
+  "status": 401,
+  "error_code": "UNAUTHENTICATED",
+  "message": "Se requiere un token de autenticación válido para acceder a este recurso.",
+  "request_id": "req_1a2b3c4d5e"
+}
 
 ===============================================================================
 PREGUNTA 8 — ¿CÓMO APRENDE UNA RED NEURONAL?
@@ -260,6 +420,9 @@ un ciclo de entrenamiento desde que la red recibe datos hasta que ajusta sus par
 Incluye qué papel cumplen la predicción, la función de pérdida y la retropropagación.
 
 RESPUESTA:
+
+Entrenar una red neuronal significa ajustar automaticamente millones de parametros internos a partir de ejemplos, para que el sistema 
+aprenda a reconocer patrones y transformarlos en respuestas utiles.
 
 
 ===============================================================================
@@ -276,7 +439,22 @@ Puedes usar un ejemplo breve, sin fórmulas.
 
 RESPUESTA:
 
+PLN es una area o rama de la inteligencia artificial enfocada a permitir que las computadoras aprendan el lenguaje humano.
+Las diferencias entre la tarea generativa, y una tarea de clasificacion es que la tarea de clasificacion asigna una entrada a una 
+cateogria y le pone una etiqueta, en cambio la tarea generativa consiste en producir una secuencia nueva de texto de acuerdo a los 
+requisitos dados.
+Los tokens son unidades minimas de texto.
+Lo que aprende un modelo de lenguaje son distribuciones de probabilidad estadistica y relaciones seamanticas del lenguaje, con el 
+objetivo de predecir el siguiente token mas probable. Para generar texto funciona calculando las probabilidades de todo su vocabulario
+para el siguiente token usando diferentes estrategias como temperaturas y repite este proceso hasta tener un token especial de fin de 
+respuesta.
+La arquitectura transformer elimina la secuencialidad en el procesamiento de entrada permitiendo analizar los tokens en paralelo, gracias 
+al mecanismo de autoatencion que hace que cada token pondere que tan releavantes son todos los demas tokens de la oracion.
 
+Ejemplo
+En la frase: "El banco cerró sus puertas temprano porque no tenía liquidez", el mecanismo de atención conecta fuertemente la palabra
+"banco" con "liquidez" y "puertas", permitiendo al modelo comprender que se refiere a una entidad financiera y no a un asiento de 
+parque.
 
 ===============================================================================
 PREGUNTA 10 — ¿CÓMO DISEÑARIAS UNA APLICACIÓN DE IA GENERATIVA SIN APAGAR POR UNA API?
@@ -291,6 +469,18 @@ breve de prompt para obtener un resumen con un formato definido.
 
 RESPUESTA:
 
+Utilizaria Ollama que permite ejecutar modelos abiertos localmente, y para el modelo de lenguaje utilizaria
+Qwen ya que es un modelo abierto y compacto. Este modelo se ejecutaria de forma local.
+Para manejar los textos largos se podria manejar una estrategia de fragmentacion de modo que dividamos el documento 
+en fragmentos manejables y luego se envia cada fragmento al modelo local para que haga un resumen parcial y luego
+se une los resumenes y se lo envia al modelo de nuevo para que saque un resumen final.
+En cuanto a las limitaciones dependiendo de las caracteristicas de la computadora, se podria producir respuestas mas 
+lentas y calidad mediana a baja.
+
+Las tecnicas de prompting que aplicaria serian: 
+Asignacion de roles, donde le defino cual es su rol y como debe comportarse ademas de las reglas que debe cumplir.
+Usaria los delimitadores y plantillas de salida de modo que las respuestas que genere siempre sigan un orden y una 
+estructura consistente. 
 
 
 ===============================================================================
