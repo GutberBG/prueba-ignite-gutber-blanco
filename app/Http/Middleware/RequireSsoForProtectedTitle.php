@@ -10,16 +10,18 @@ class RequireSsoForProtectedTitle
 {
     public function handle(Request $request, Closure $next): Response
     {
-        /*
-         * TODO: completa este middleware siguiendo el contrato del README.
-         *
-         * Pistas de Laravel:
-         * - El parámetro {title} ya fue resuelto por route model binding.
-         * - Puedes obtenerlo con $request->route('title').
-         * - Sanctum expone el usuario con $request->user('sanctum').
-         *
-         * No modifiques el controlador, las rutas ni los modelos.
-         */
+        $title = $request->route('title');
+
+        if ($title !== null && !(bool) $title->requires_sso) {
+            return $next($request);
+        }
+
+        if ($request->user('sanctum') === null) {
+            return response()->json([
+                'code' => 'SSO_REQUIRED',
+                'message' => 'Authentication is required to access this title.',
+            ], Response::HTTP_UNAUTHORIZED);
+        }
 
         return $next($request);
     }
